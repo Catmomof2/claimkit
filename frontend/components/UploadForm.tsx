@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { API_URL } from "../services/api";
+import { API_URL, authHeaders } from "../services/api";
 
 // Upload handling for PDF documents and photographs (PDF / JPEG / PNG / WebP).
-// Posts multipart form data to POST /documents/upload. With no backend
-// configured (NEXT_PUBLIC_API_URL unset) the form explains that instead
+// Posts multipart form data to POST /documents/upload with the
+// Supabase access token in real-data mode. With no backend configured
+// (NEXT_PUBLIC_API_URL unset) the form explains that instead
 // of pretending an upload happened. Sample PDFs/photos are NOT in the
 // repo — use your own test files, or the labelled .txt samples.
 export default function UploadForm({ shipmentId }: { shipmentId: string }) {
@@ -14,7 +15,7 @@ export default function UploadForm({ shipmentId }: { shipmentId: string }) {
     if (!API_URL) { setMessage("No backend configured — set NEXT_PUBLIC_API_URL to upload."); return; }
     const form = new FormData(e.currentTarget);
     form.set("shipment_id", shipmentId);
-    const res = await fetch(`${API_URL}/documents/upload`, { method: "POST", body: form, headers: { "X-ClaimKit-Role": "staff" } });
+    const res = await fetch(`${API_URL}/documents/upload`, { method: "POST", body: form, headers: await authHeaders() });
     setMessage(res.ok ? "Upload recorded — see evidence list." : `Upload failed: ${await res.text()}`);
   }
   return (
