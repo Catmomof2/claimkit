@@ -11,11 +11,13 @@ packages, and tracks reimbursement — so a company can upload its shipment
 documents and receive a report showing which expenses it may be entitled to
 recover.
 
-> **Sample data only.** The starter ships with clearly labelled sample
-> shipments, charges, and deadlines. No real credentials, customer data, or
-> carrier accounts are included. Bring your own Supabase, R2, Stripe, and
-> LLM keys via environment variables (see `.env.example` guidance in
-> `docs/architecture.md`).
+> **Two modes.** With no environment configured, ClaimKit runs the
+> public **sample demo** (clearly labelled sample shipments, charges, and
+> deadlines; no real data). Set `DATABASE_URL` + Supabase auth (below)
+> and it runs **real-data mode**: PostgreSQL persistence, verified
+> Supabase sign-in, per-organization data isolation, and evidence files
+> in Cloudflare R2. Real customer data only ever lives behind sign-in;
+> the public demo stays sample. No real credentials are in this repo.
 
 ## The problem, in dollars
 
@@ -75,7 +77,7 @@ claimkit/
 │   ├── document_processing/  # Text extraction stub (LLM-ready)
 │   └── automation/    # Follow-up drafts + human-approval gate
 ├── database/
-│   ├── migrations/    # 0001_initial.sql
+│   ├── migrations/    # 0001_initial.sql, 0002_real_data.sql
 │   └── schemas.sql    # shipments, charges, claims, evidence, deadlines
 ├── tests/
 │   ├── frontend/
@@ -101,9 +103,10 @@ uvicorn main:app --reload --port 8000
 # Health:    http://localhost:8000/health
 ```
 
-Set `DATABASE_URL` for PostgreSQL when you are ready for a real database;
-without it the starter runs on the in-memory sample store in
-`backend/services/claims_service.py` so the endpoints work out of the box.
+Without `DATABASE_URL` the backend runs the in-memory sample demo.
+Setting `DATABASE_URL` switches to real-data mode (see next section) —
+auth is then required and the API fails closed if Supabase is not
+configured.
 
 ### Frontend
 
@@ -114,8 +117,8 @@ npm run dev
 # http://localhost:3000  (dashboard: http://localhost:3000/dashboard)
 ```
 
-Set `NEXT_PUBLIC_API_URL=http://localhost:8000` to point the dashboard at
-your local backend; otherwise it renders the labelled sample data.
+With no `NEXT_PUBLIC_*` vars set, the dashboard renders the labelled
+sample demo. Real-data mode needs all three frontend vars below.
 
 ### Tests
 
@@ -126,6 +129,43 @@ cd backend && python -m pytest ../tests/backend -v
 cd frontend && npm test
 ```
 
+## Turn on real-data mode
+
+Demo mode needs nothing. To run with real data behind sign-in:
+
+1. **Create a Supabase project** (supabase.com). Note the project URL,
+   anon key, and the Postgres connection string (Project Settings →
+   Database). In Authentication, create your user (email + password).
+2. **Apply the schema**: paste `database/migrations/0002_real_data.sql`
+   into the Supabase SQL editor and run it (idempotent), or
+   `psql "$DATABASE_URL" -f database/migrations/0002_real_data.sql`.
+3. **Create a Cloudflare R2 bucket** and an API token for it. Evidence
+   uploads are refused in real-data mode until R2 is configured, so
+   files are never silently lost. Evidence is never public: downloads
+   go through `GET /evidence/{id}/download` with auth + org checks.
+4. **Backend env vars** (Render → claimkit-api → Environment):
+   `DATABASE_URL`, `SUPABASE_URL`, `CLAIMKIT_BOOTSTRAP_ADMIN_EMAILS`
+   (your email — grants admin of your workspace on first sign-in),
+   `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_BUCKET`, and `CORS_ORIGINS` set to your frontend origin.
+   Legacy HS256 Supabase projects may set `SUPABASE_JWT_SECRET`
+   instead of relying on JWKS.
+5. **Frontend env vars** (Vercel): `NEXT_PUBLIC_API_URL` (the Render
+   backend URL), `NEXT_PUBLIC_SUPABASE_URL`,
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Redeploy both.
+6. **Verify**: `GET /health` on the backend shows `"mode": "real-data"`.
+   Sign in at `/login`; your workspace starts empty (no sample rows).
+   Add teammates by creating their Supabase users, then setting their
+   `org_id` + `role` in the `users` table to match yours.
+
+Keep a separate deployment (or no env vars) for the public sample
+demo — never point the public demo at a real database.
+
+Still stubs, honestly: email sending is a logged no-op behind the
+human-approval gate (no SMTP/provider wired); Stripe billing is not
+wired; background jobs (Redis/Celery) are not wired — extraction and
+deadline checks run in-request / on demand.
+
 ## Roles — Admin / Staff / Viewer
 
 | Role | Can do |
@@ -135,9 +175,11 @@ cd frontend && npm test
 | Viewer | Read-only: list shipments, claims, deadlines, drafts, evidence, library, and the audit log. Every write returns 403 |
 
 Roles are defined in `backend/models/roles.py` and enforced in
-`backend/services/auth.py` (`require_roles` / `check_role`). The
-starter reads the role from the `X-ClaimKit-Role` header so the checks
-can be exercised without a Supabase project — that header is **not**
+`backend/services/auth.py` (`require_roles` / `check_role`). In
+real-data mode the role comes from the verified Supabase JWT + the
+`users` table; the `X-ClaimKit-Role` header grants nothing there. In
+demo mode only, that header selects a role for the sample data — it is
+**not**
 production auth. Production design is in
 `backend/services/supabase_auth.py`: Supabase Auth JWT (Bearer token),
 verified against Supabase's JWKS, role looked up in the `users` table

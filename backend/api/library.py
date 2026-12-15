@@ -20,8 +20,8 @@ def search(q: str | None = None, shipment_id: str | None = None,
            kind: str | None = None, min_amount: float | None = None,
            max_amount: float | None = None,
            date_from: date | None = None, date_to: date | None = None,
-           role=Depends(require_roles(*CAN_READ))):
+           principal=Depends(require_roles(*CAN_READ))):
     return library_service.search_library(
         query=q, shipment_id=shipment_id, kind=kind,
         min_amount=min_amount, max_amount=max_amount,
-        date_from=date_from, date_to=date_to)
+        date_from=date_from, date_to=date_to, owner_id=principal.org_id)

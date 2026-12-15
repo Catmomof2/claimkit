@@ -1,44 +1,79 @@
-"""Supabase Auth design (starter: documented, not enforced).
+"""Supabase JWT verification for real-data mode.
 
-Production design — implement before any pilot user touches real data:
-1. Frontend signs in with Supabase Auth (email / magic link / OAuth).
-   Supabase issues a JWT access token.
-2. Frontend sends the token as ``Authorization: Bearer <jwt>`` on
-   every API call.
-3. Backend verifies the JWT against Supabase's JWKS
-   (``SUPABASE_URL`` + ``SUPABASE_JWT_SECRET`` / JWKS endpoint),
-   extracts the user id, and looks up the user's role from the
-   ``users`` table (``database/schemas.sql``).
-4. The resolved ``Role`` is then enforced by the existing checks in
-   ``services/auth.py`` (``require_roles`` / ``check_role``) and the
-   role table in ``models/roles.py``. Nothing else changes.
+Verifies the access token the frontend sends as ``Authorization: Bearer``
+against the project's JWKS (asymmetric keys, current Supabase default).
+Legacy projects that still sign with the shared JWT secret are supported
+via SUPABASE_JWT_SECRET (HS256). Signature, expiry, audience and issuer
+are all checked; anything else raises ValueError and the API returns 401.
 
-Starter behaviour: ``verify_supabase_token()`` raises
-``NotImplementedError`` — deliberately. The API currently uses the
-``X-ClaimKit-Role`` header (see services/auth.py) so the role checks
-can be exercised without a Supabase project. Do NOT treat the header
-as authentication in production: anyone can send any header.
-
-Environment (never commit real values):
-- SUPABASE_URL, SUPABASE_ANON_KEY (frontend)
-- SUPABASE_SERVICE_ROLE_KEY (backend only, never in the frontend)
-- SUPABASE_JWT_SECRET (or JWKS URL) for token verification
+Role/org resolution order (see services/auth.py):
+1. a row in the ``users`` table (id = Supabase user id) — org + role there win;
+2. ``app_metadata.org_id`` / ``app_metadata.role`` claims set by an admin;
+3. CLAIMKIT_BOOTSTRAP_ADMIN_EMAILS -> admin of their own workspace;
+4. otherwise: viewer in a workspace scoped to their own user id.
 """
-from models.roles import Role
+from __future__ import annotations
+
+import os
+
+import jwt
+from jwt import PyJWKClient
+
+from services import config
+
+_jwks_client: PyJWKClient | None = None
+_jwks_url: str | None = None
 
 
-class SupabaseNotConfiguredError(NotImplementedError):
+class SupabaseNotConfiguredError(RuntimeError):
     pass
 
 
-def verify_supabase_token(token: str) -> tuple[str, Role]:
-    """Verify a Supabase JWT and return (user_id, role).
+def _client() -> PyJWKClient:
+    global _jwks_client, _jwks_url
+    base = config.supabase_url()
+    if not base:
+        raise SupabaseNotConfiguredError("SUPABASE_URL is not set.")
+    url = f"{base}/auth/v1/.well-known/jwks.json"
+    if _jwks_client is None or _jwks_url != url:
+        _jwks_client = PyJWKClient(url, cache_keys=True, lifespan=3600)
+        _jwks_url = url
+    return _jwks_client
 
-    Starter: not implemented — see module docstring. Implement with
-    PyJWT + Supabase JWKS, then look up the role in the users table.
-    """
-    raise SupabaseNotConfiguredError(
-        "Supabase Auth is not configured. Set SUPABASE_URL / "
-        "SUPABASE_JWT_SECRET and implement verify_supabase_token() "
-        "with JWT verification against Supabase's JWKS."
-    )
+
+def verify_supabase_token(token: str) -> dict:
+    """Verify a Supabase access token; return its claims. Raises ValueError."""
+    if not token:
+        raise ValueError("Missing access token.")
+    base = config.supabase_url()
+    issuer = f"{base}/auth/v1" if base else None
+    secret = os.environ.get("SUPABASE_JWT_SECRET")
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as exc:
+        raise ValueError(f"Malformed access token: {exc}") from exc
+    try:
+        if header.get("alg") == "HS256" and secret:
+            claims = jwt.decode(
+                token, secret, algorithms=["HS256"],
+                audience="authenticated", issuer=issuer,
+                options={"require": ["exp", "sub"]},
+            )
+        elif base:
+            signing_key = _client().get_signing_key_from_jwt(token)
+            claims = jwt.decode(
+                token, signing_key.key,
+                algorithms=["ES256", "RS256", "EdDSA"],
+                audience="authenticated", issuer=issuer,
+                options={"require": ["exp", "sub"]},
+            )
+        else:
+            raise SupabaseNotConfiguredError(
+                "Set SUPABASE_URL (JWKS) or SUPABASE_JWT_SECRET to verify tokens.")
+    except SupabaseNotConfiguredError:
+        raise
+    except jwt.PyJWTError as exc:
+        raise ValueError(f"Invalid access token: {exc}") from exc
+    if not claims.get("sub"):
+        raise ValueError("Access token has no subject.")
+    return claims

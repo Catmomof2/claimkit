@@ -41,42 +41,42 @@ class GenerateRequest(BaseModel):
 
 
 @router.get("")
-def list_followups(status: str | None = None, role=Depends(require_roles(*CAN_READ))):
-    return followups.list_drafts(status=status)
+def list_followups(status: str | None = None, principal=Depends(require_roles(*CAN_READ))):
+    return followups.list_drafts(status=status, owner_id=principal.org_id)
 
 
 @router.post("/generate-overdue", status_code=201)
-def generate_overdue(payload: GenerateRequest, role=Depends(require_roles(*CAN_DRAFT_FOLLOWUP))):
-    drafts = followups.generate_followup_drafts_for_overdue(as_of=payload.as_of, actor=payload.actor)
+def generate_overdue(payload: GenerateRequest, principal=Depends(require_roles(*CAN_DRAFT_FOLLOWUP))):
+    drafts = followups.generate_followup_drafts_for_overdue(as_of=payload.as_of, actor=principal.actor, owner_id=principal.org_id)
     return {"generated": len(drafts), "drafts": drafts}
 
 
 @router.post("/{draft_id}/approve")
-def approve(draft_id: str, payload: ApproveRequest, role=Depends(require_roles(*CAN_APPROVE_FOLLOWUP))):
-    if followups.get_draft(draft_id) is None:
+def approve(draft_id: str, payload: ApproveRequest, principal=Depends(require_roles(*CAN_APPROVE_FOLLOWUP))):
+    if followups.get_draft(draft_id, principal.org_id) is None:
         raise HTTPException(status_code=404, detail=f"Unknown draft: {draft_id}")
     try:
-        return followups.approve_followup(draft_id, payload.approved_by)
+        return followups.approve_followup(draft_id, payload.approved_by, owner_id=principal.org_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/{draft_id}/reject")
-def reject(draft_id: str, payload: RejectRequest, role=Depends(require_roles(*CAN_REJECT_FOLLOWUP))):
-    if followups.get_draft(draft_id) is None:
+def reject(draft_id: str, payload: RejectRequest, principal=Depends(require_roles(*CAN_REJECT_FOLLOWUP))):
+    if followups.get_draft(draft_id, principal.org_id) is None:
         raise HTTPException(status_code=404, detail=f"Unknown draft: {draft_id}")
     try:
-        return followups.reject_followup(draft_id, payload.rejected_by, payload.reason)
+        return followups.reject_followup(draft_id, payload.rejected_by, payload.reason, owner_id=principal.org_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/{draft_id}/send")
-def send(draft_id: str, role=Depends(require_roles(*CAN_SEND_FOLLOWUP))):
-    draft = followups.get_draft(draft_id)
+def send(draft_id: str, principal=Depends(require_roles(*CAN_SEND_FOLLOWUP))):
+    draft = followups.get_draft(draft_id, principal.org_id)
     if draft is None:
         raise HTTPException(status_code=404, detail=f"Unknown draft: {draft_id}")
     try:
-        return followups.send_followup(draft_id, actor=role.value)
+        return followups.send_followup(draft_id, actor=principal.actor, owner_id=principal.org_id)
     except followups.ApprovalRequiredError as exc:
         raise HTTPException(status_code=403, detail=str(exc))

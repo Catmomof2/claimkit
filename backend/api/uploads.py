@@ -30,11 +30,12 @@ async def upload_document(
     shipment_id: str = Form(...),
     kind: str = Form("bol"),
     file: UploadFile = File(...),
-    role=Depends(require_roles(*CAN_EXTRACT_DOCUMENT)),
+    principal=Depends(require_roles(*CAN_EXTRACT_DOCUMENT)),
 ):
-    if not any(s.id == shipment_id for s in claims_service.list_shipments()):
-        audit_log.log_event(role.value, "shipment.not_found", "shipment", shipment_id,
-                            detail="Upload rejected: unknown shipment ID", role=role.value)
+    if claims_service.get_shipment(shipment_id, principal.org_id) is None:
+        audit_log.log_event(principal.actor, "shipment.not_found", "shipment", shipment_id,
+                            detail="Upload rejected: unknown shipment ID", role=principal.role.value,
+                            owner_id=principal.org_id)
         raise HTTPException(status_code=404, detail=f"Unknown shipment: {shipment_id}")
     data = await file.read()
     try:
@@ -42,13 +43,18 @@ async def upload_document(
                                     file.filename or "upload.bin",
                                     file.content_type or "application/octet-stream", data)
     except ValueError as exc:
-        audit_log.log_event(role.value, "document.rejected", "document", shipment_id,
-                            detail=str(exc), role=role.value)
+        audit_log.log_event(principal.actor, "document.rejected", "document", shipment_id,
+                            detail=str(exc), role=principal.role.value,
+                            owner_id=principal.org_id)
         raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
     classification = classify_document(file.filename or "", "")
     record = evidence_service.add_evidence(
         shipment_id, kind, file.filename or "upload.bin",
-        storage_key=stored.storage_key, actor=role.value)
+        storage_key=stored.storage_key, actor=principal.actor,
+        owner_id=principal.org_id, content_type=stored.content_type,
+        size_bytes=stored.size_bytes, sha256=stored.sha256)
     return {
         "evidence": record,
         "storage": stored,
