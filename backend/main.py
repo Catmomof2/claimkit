@@ -3,8 +3,11 @@
 Run:  uvicorn main:app --reload --port 8000
 Docs:  http://localhost:8000/docs
 
-Without DATABASE_URL the service runs on the in-memory sample store in
-services/claims_service.py, so the endpoints work with zero setup.
+Without DATABASE_URL the service runs the labelled sample demo on the
+in-memory store. With DATABASE_URL set it runs real-data mode:
+PostgreSQL persistence, verified Supabase JWT required on every
+endpoint, per-organization scoping, and fail-closed behaviour if auth
+is not configured (see docs/architecture.md).
 
 CORS: the dashboard calls this API from the browser, so the allowed
 origins come from the CORS_ORIGINS env var (comma-separated). Default is
@@ -47,6 +50,7 @@ app.add_middleware(
 )
 
 app.include_router(shipments_router.router)
+app.include_router(shipments_router.charges_router)
 app.include_router(claims_router.router)
 app.include_router(deadlines_router.router)
 app.include_router(followups_router.router)
@@ -59,4 +63,8 @@ app.include_router(library_router.router)
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "claimkit-api", "version": "0.1.0"}
+    from services import config
+    return {"status": "ok", "service": "claimkit-api", "version": "0.1.0",
+            "mode": "real-data" if config.real_data_mode() else "demo",
+            "auth_configured": config.auth_configured(),
+            "storage_configured": config.r2_configured()}
