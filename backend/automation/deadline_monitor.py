@@ -22,10 +22,11 @@ class DeadlineReport:
     ok: list[dict]
 
 
-def check_deadlines(as_of: date | None = None, actor: str = "deadline-monitor") -> DeadlineReport:
+def check_deadlines(as_of: date | None = None, actor: str = "deadline-monitor",
+                    owner_id: str | None = None) -> DeadlineReport:
     as_of = as_of or date.today()
     overdue, due_soon, ok = [], [], []
-    for claim in claims_service.list_claims():
+    for claim in claims_service.list_claims(owner_id):
         if claim.status not in UNPAID:
             continue
         days_left = (claim.filing_deadline - as_of).days
@@ -42,5 +43,5 @@ def check_deadlines(as_of: date | None = None, actor: str = "deadline-monitor") 
     for row in overdue:
         audit_log.log_event(actor, "deadline.overdue", "claim", row["claim_id"],
                             detail=f"Filing deadline {row['filing_deadline']} passed "
-                            f"({-row['days_left']} days overdue)")
+                            f"({-row['days_left']} days overdue)", owner_id=owner_id)
     return DeadlineReport(overdue=overdue, due_soon=due_soon, ok=ok)
