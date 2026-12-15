@@ -30,3 +30,7 @@ coverage/
 uploads/
 *.pdf
 !docs/**/*.pdf
+
+# Next.js generated
+next-env.d.ts
+*.tsbuildinfo
