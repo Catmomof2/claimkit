@@ -1,7 +1,10 @@
 // Typed API client for the ClaimKit FastAPI backend.
-// Set NEXT_PUBLIC_API_URL=http://localhost:8000 to use a live backend;
-// otherwise callers fall back to the labelled sample data in lib/sample.ts.
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
+// Demo mode (unconfigured): callers use labelled sample data.
+// Real-data mode: every call carries the Supabase access token; the
+// backend verifies it and scopes data to the caller's organization.
+import { API_URL, REAL_DATA_MODE, accessToken } from "./supabase";
+
+export { API_URL, REAL_DATA_MODE };
 
 export type Shipment = {
   id: string; reference: string; origin: string; destination: string;
@@ -14,11 +17,18 @@ export type Charge = {
 export type Claim = {
   id: string; shipment_id: string; counterparty: string; status: string;
   filing_deadline: string; total_claimed: number; total_recovered: number;
+  charge_ids?: string[];
 };
 
-export async function fetchJson<T>(path: string, role = "viewer"): Promise<T> {
+export async function authHeaders(): Promise<Record<string, string>> {
+  const token = await accessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
-    headers: { "X-ClaimKit-Role": role },
+    ...init,
+    headers: { "Content-Type": "application/json", ...(await authHeaders()), ...init.headers },
   });
   if (!res.ok) throw new Error(`ClaimKit API ${res.status}: ${await res.text()}`);
   return res.json() as Promise<T>;
