@@ -3,11 +3,13 @@ import DetentionCalculator from "../../components/DetentionCalculator";
 import ShipmentCard from "../../components/ShipmentCard";
 import UploadForm from "../../components/UploadForm";
 import { SAMPLE_CHARGES, SAMPLE_CLAIMS, SAMPLE_SHIPMENTS } from "../../services/sample";
+import { REAL_DATA_MODE } from "../../services/supabase";
+import RealDashboard from "../../components/RealDashboard";
 
-// Dashboard: shipments, recoverable totals, deadlines, claim status.
-// Uses labelled SAMPLE data in the starter; with NEXT_PUBLIC_API_URL set,
-// fetch the same shapes from GET /shipments, GET /claims, GET /deadlines.
+// Dashboard: real-data mode (API + Supabase configured) renders the
+// signed-in workspace; otherwise the labelled sample demo, unchanged.
 export default function DashboardPage() {
+  if (REAL_DATA_MODE) return <RealDashboard />;
   const recoverableTotal = SAMPLE_CHARGES.reduce((s, c) => s + c.amount, 0);
   const claimedTotal = SAMPLE_CLAIMS.reduce((s, c) => s + c.total_claimed, 0);
   return (
