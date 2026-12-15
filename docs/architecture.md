@@ -87,15 +87,17 @@ Environment variables (never commit real values; use `.env`, gitignored):
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL DSN; unset → in-memory sample store |
-| `SUPABASE_URL` / `SUPABASE_ANON_KEY` | Auth |
+| `DATABASE_URL` | PostgreSQL DSN; set → real-data mode, unset → sample demo |
+| `SUPABASE_URL` | Auth (JWKS verification); required in real-data mode |
+| `SUPABASE_JWT_SECRET` | Legacy HS256 token verification fallback |
+| `CLAIMKIT_BOOTSTRAP_ADMIN_EMAILS` | First-admin bootstrap on sign-in |
 | `R2_ENDPOINT` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | File storage |
 | `LLM_API_KEY` | Document extraction — legacy fallback name for the Gemini key |
 | `GEMINI_API_KEY` | Google Gemini API key for document extraction/classification (preferred; falls back to `LLM_API_KEY`) |
 | `GEMINI_MODEL` | Gemini model name, default `gemini-3.8-flash` |
 | `REDIS_URL` | Celery broker |
 | `STRIPE_SECRET_KEY` / `STRIPE_PRICE_ID_*` | Billing (Days 76–90) |
-| `NEXT_PUBLIC_API_URL` | Frontend → backend base URL |
+| `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Frontend real-data mode (all three) |
 
 ## What is a stub in this starter, and why
 
@@ -108,27 +110,35 @@ Environment variables (never commit real values; use `.env`, gitignored):
   same way: Gemini when configured, filename + keyword heuristics
   otherwise. Both stamp `source: "gemini" | "rule-based"` on their
   results so callers can tell which path produced them.
-- **Storage / database** run in-memory with sample data when
-  `DATABASE_URL` is unset, so `uvicorn main:app` works with zero setup.
-  Wire SQLAlchemy + R2 when deploying.
+- **Storage / database**: demo mode runs in-memory sample data.
+  Real-data mode (`DATABASE_URL` set) persists to PostgreSQL via
+  SQLAlchemy (`backend/services/db.py`, migration
+  `database/migrations/0002_real_data.sql`) with `owner_id` scoping on
+  every tenant table, and evidence files go to Cloudflare R2 via
+  boto3 (`backend/services/storage.py`); uploads are refused in real
+  mode if R2 is unconfigured, and downloads are auth-checked API
+  responses, never public URLs.
 - **Email sending** is a logged no-op. Wiring SMTP / an email provider
   is a deliberate, reviewed step — never a silent default.
-- **Auth** is not enforced in the starter API. Add Supabase JWT
-  verification (and the role checks in the roadmap) before any pilot
-  user touches real data.
+- **Auth** is enforced in real-data mode: Supabase JWT verification
+  (JWKS, HS256 legacy fallback), role checks, per-org scoping, and
+  fail-closed 503s when auth is unconfigured. The demo role header
+  only exists in demo mode.
 - **Stripe** is not wired up. Billing lands in Days 76–90.
 
-## Authentication and permissions (design)
+## Authentication and permissions
 
 - Supabase Auth issues JWTs; the backend verifies them against
-  Supabase's JWKS and looks up the role in the `users` table
-  (`backend/services/supabase_auth.py` documents the full design).
+  Supabase's JWKS (`backend/services/supabase_auth.py`) and resolves
+  org + role in `backend/services/auth.py`: `users` table row first,
+  then `app_metadata` claims, then bootstrap-admin emails, else
+  viewer in a workspace scoped to the user's own id.
 - Roles Admin / Staff / Viewer are defined in `models/roles.py` and
   enforced by `services/auth.py` (`require_roles` in the API,
   `check_role` in services/tests). Viewer is read-only; changing a
   claim deadline is admin-only; approving/sending follow-ups is
   staff/admin **plus** an approval record.
-- The starter's `X-ClaimKit-Role` header is a test stand-in only.
+- The `X-ClaimKit-Role` header works in demo mode only and grants nothing in real-data mode.
 
 ## Document storage, library, classification, matching
 
