@@ -9,12 +9,12 @@ from models.models import ChargeStatus
 from services import audit_log, claims_service
 
 
-def build_packet(claim_id: str, actor: str = "system") -> dict:
-    claim = claims_service.get_claim(claim_id)
+def build_packet(claim_id: str, actor: str = "system", owner_id: str | None = None) -> dict:
+    claim = claims_service.get_claim(claim_id, owner_id)
     if claim is None:
         raise ValueError(f"Unknown claim: {claim_id}")
     charges = [
-        c for c in claims_service.SAMPLE_CHARGES if c.id in claim.charge_ids
+        c for c in claims_service.list_charges(owner_id) if c.id in claim.charge_ids
     ]
     missing = [
         {"charge_id": c.id, "type": c.type.value, "description": c.description}
@@ -56,6 +56,6 @@ def build_packet(claim_id: str, actor: str = "system") -> dict:
     audit_log.log_event(
         actor, "packet.generated", "claim", claim.id,
         detail=f"Packet generated; complete={packet['complete']}, "
-        f"missing_evidence={len(missing)}",
+        f"missing_evidence={len(missing)}", owner_id=owner_id,
     )
     return packet

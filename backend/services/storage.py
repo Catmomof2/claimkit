@@ -10,11 +10,12 @@ Production design (see docs/architecture.md):
   (``R2_ENDPOINT``, ``R2_ACCESS_KEY_ID``, ``R2_SECRET_ACCESS_KEY``,
   ``R2_BUCKET``). No real credentials are in this repo — ever.
 
-Starter behaviour: ``store_file()`` validates the upload, computes a
-storage key and a SHA-256 checksum, and returns the metadata WITHOUT
-uploading anywhere (``backend="local-stub"``). Wire the boto3 / S3
-client in ``_upload_to_r2()`` when R2 is configured; the metadata
-shape callers receive does not change.
+Behaviour: when R2_* env vars are set, files upload to R2 via boto3
+(``backend="r2"``) and are read back only through the auth-checked
+download endpoint — never a public URL. In demo mode (no DATABASE_URL,
+no R2) ``store_file()`` returns metadata only (``backend="local-stub"``).
+In real-data mode without R2 configured, uploads are refused rather
+than silently losing the file.
 """
 import hashlib
 import os
@@ -37,21 +38,30 @@ class StoredFile:
     content_type: str
     size_bytes: int
     sha256: str
-    backend: str = "local-stub"  # "r2" once _upload_to_r2() is wired up
+    backend: str = "local-stub"  # "r2" when uploaded to Cloudflare R2
+
+
+def _r2_client():
+    import boto3  # imported lazily so demo mode needs no AWS SDK at runtime
+    return boto3.client(
+        "s3", endpoint_url=os.environ["R2_ENDPOINT"],
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        region_name="auto")
 
 
 def _upload_to_r2(key: str, data: bytes, content_type: str) -> None:
-    """Production upload — NOT wired up in the starter.
+    _r2_client().put_object(Bucket=os.environ["R2_BUCKET"], Key=key,
+                            Body=data, ContentType=content_type)
 
-    Implement with boto3 against R2_ENDPOINT using the R2_* env vars.
-    Raising here (instead of silently pretending) is deliberate: a
-    file must never be reported as stored in R2 when it was not.
-    """
-    raise NotImplementedError(
-        "R2 upload is not configured. Set R2_ENDPOINT / R2_ACCESS_KEY_ID / "
-        "R2_SECRET_ACCESS_KEY / R2_BUCKET and implement _upload_to_r2() "
-        "with an S3-compatible client."
-    )
+
+def download_file(storage_key: str) -> tuple[bytes, str]:
+    """Fetch evidence bytes from R2. Caller must auth-check first."""
+    from services import config
+    if not config.r2_configured():
+        raise RuntimeError("R2 storage is not configured.")
+    obj = _r2_client().get_object(Bucket=os.environ["R2_BUCKET"], Key=storage_key)
+    return obj["Body"].read(), obj.get("ContentType") or "application/octet-stream"
 
 
 def store_file(shipment_id: str, evidence_id: str, filename: str,
@@ -67,9 +77,15 @@ def store_file(shipment_id: str, evidence_id: str, filename: str,
     safe_name = filename.replace(" ", "_")
     key = f"shipments/{shipment_id}/{evidence_id}-{safe_name}"
     checksum = hashlib.sha256(data).hexdigest()
-    if os.environ.get("R2_BUCKET"):
+    from services import config
+    if config.r2_configured():
         _upload_to_r2(key, data, content_type)
         backend = "r2"
+    elif config.real_data_mode():
+        raise RuntimeError(
+            "Real-data mode requires R2 storage: set R2_ENDPOINT / "
+            "R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_BUCKET. "
+            "Upload refused rather than losing the file.")
     else:
         backend = "local-stub"
     return StoredFile(storage_key=key, filename=filename, content_type=content_type,
