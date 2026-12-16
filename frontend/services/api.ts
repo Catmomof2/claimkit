@@ -21,6 +21,14 @@ export type Claim = {
   submitted_date?: string | null; paid_date?: string | null;
 };
 
+export type Followup = {
+  id: string; claim_id: string; to: string; subject: string; body: string;
+  status: "draft" | "approved" | "rejected" | "sent" | "failed";
+  approved_by?: string | null; sent_at?: string | null;
+  send_provider?: string | null; provider_message_id?: string | null;
+  send_error?: string | null;
+};
+
 export async function authHeaders(): Promise<Record<string, string>> {
   const token = await accessToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
