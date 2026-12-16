@@ -11,10 +11,9 @@ HUMAN-APPROVAL GATE (non-negotiable, see docs/product-requirements.md §6):
 - ``send_followup()`` raises ``ApprovalRequiredError`` unless the draft
   is approved. There is no code path in this repo that sends an email
   without an explicit approval record.
-- The send implementation is a logged no-op: no SMTP / email
-  provider is configured. Wiring a real transport is a deliberate,
-  reviewed step — it must keep calling ``approve_followup()`` first
-  and must write an audit-log row (roadmap Days 61–75).
+- Sending uses Resend or SMTP from environment config only, records
+  provider + message id, is idempotent, and fails closed (503) in
+  real-data mode when no provider is configured. Demo mode simulates.
 
 Storage: demo mode keeps drafts in memory; real-data mode persists them
 in ``followup_drafts`` scoped to the caller's organization.
@@ -42,13 +41,16 @@ class FollowUpDraft:
     to: str
     subject: str
     body: str
-    status: str = "draft"  # draft | approved | rejected | sent
+    status: str = "draft"  # draft | approved | rejected | sent | failed
     approved_by: str | None = None
     approved_at: str | None = None
     rejected_by: str | None = None
     rejected_at: str | None = None
     rejection_reason: str | None = None
     sent_at: str | None = None
+    send_provider: str | None = None
+    provider_message_id: str | None = None
+    send_error: str | None = None
 
 
 _DRAFTS: dict[str, FollowUpDraft] = {}
@@ -70,7 +72,10 @@ def _row_draft(row) -> FollowUpDraft:
         subject=row["subject"], body=row["body"], status=row["status"],
         approved_by=row["approved_by"], approved_at=iso(row["approved_at"]),
         rejected_by=row["rejected_by"], rejected_at=iso(row["rejected_at"]),
-        rejection_reason=row["rejection_reason"], sent_at=iso(row["sent_at"]))
+        rejection_reason=row["rejection_reason"], sent_at=iso(row["sent_at"]),
+        send_provider=row.get("send_provider"),
+        provider_message_id=row.get("provider_message_id"),
+        send_error=row.get("send_error"))
 
 
 def _persist(draft: FollowUpDraft, owner_id: str) -> None:
@@ -87,7 +92,9 @@ def _persist(draft: FollowUpDraft, owner_id: str) -> None:
                              rejected_by=draft.rejected_by,
                              rejected_at=parse(draft.rejected_at),
                              rejection_reason=draft.rejection_reason,
-                             sent_at=parse(draft.sent_at)))
+                             sent_at=parse(draft.sent_at), send_provider=draft.send_provider,
+                             provider_message_id=draft.provider_message_id,
+                             send_error=draft.send_error))
 
 
 def _evidence_summary(claim_id: str, owner_id: str | None = None) -> str:
@@ -219,14 +226,16 @@ def send_followup(draft_id: str, actor: str = "system", owner_id: str | None = N
 
     Raises ApprovalRequiredError for any draft that is not approved,
     and logs the blocked attempt to the audit log.
-    The starter implementation logs the send and marks it sent; it does
-    NOT contact any mail server. Replace the no-op with a real provider
-    only after review, keeping this gate in place.
+    Real-data mode sends via the configured provider (Resend, else
+    SMTP; see services/email.py) and fails closed when unconfigured.
+    Demo mode never sends: it records a labelled simulation.
     """
     draft = get_draft(draft_id, owner_id)
     if draft is None:
         raise KeyError(draft_id)
-    if draft.status != "approved":
+    if draft.status == "sent":
+        return draft  # idempotent: never re-send
+    if draft.status not in ("approved", "failed") or not draft.approved_by:
         audit_log.log_event(actor, "draft.send_blocked", "followup", draft.id,
                             detail=f"Send blocked: status is '{draft.status}', not 'approved'",
                             owner_id=owner_id)
@@ -234,16 +243,50 @@ def send_followup(draft_id: str, actor: str = "system", owner_id: str | None = N
             f"Follow-up {draft_id} is '{draft.status}', not 'approved'. "
             "A human must approve it before it can be sent."
         )
-    # NO-OP SEND (starter): log only, no SMTP / email provider configured.
-    print(f"[claimkit] SEND (logged no-op) follow-up {draft.id} to {draft.to}: {draft.subject}")
+    from services import config, email as email_service
+    if not config.real_data_mode():
+        # Demo/sample mode NEVER sends real email: labelled simulation.
+        draft.status = "sent"
+        draft.sent_at = datetime.now(timezone.utc).isoformat()
+        draft.send_provider = "demo-simulated"
+        draft.provider_message_id = None
+        draft.send_error = None
+        audit_log.log_event(actor, "draft.sent", "followup", draft.id,
+                            detail=f"Sent (demo simulation, no email sent) to {draft.to}",
+                            owner_id=owner_id)
+        return draft
+    try:
+        provider, message_id = email_service.send_email(
+            draft.to, draft.subject, draft.body)
+    except email_service.EmailNotConfigured:
+        audit_log.log_event(actor, "draft.send_blocked", "followup", draft.id,
+                            detail="Send blocked: email provider not configured",
+                            owner_id=owner_id)
+        raise
+    except email_service.InvalidRecipient:
+        audit_log.log_event(actor, "draft.send_blocked", "followup", draft.id,
+                            detail=f"Send blocked: invalid recipient {draft.to}",
+                            owner_id=owner_id)
+        raise
+    except email_service.EmailSendError as exc:
+        draft.status = "failed"
+        draft.send_error = str(exc)
+        if _db_mode(owner_id):
+            _persist(draft, owner_id)
+        audit_log.log_event(actor, "draft.send_failed", "followup", draft.id,
+                            detail=f"Send failed: {exc}", owner_id=owner_id)
+        raise
     draft.status = "sent"
     draft.sent_at = datetime.now(timezone.utc).isoformat()
+    draft.send_provider = provider
+    draft.provider_message_id = message_id
+    draft.send_error = None
     if _db_mode(owner_id):
         _persist(draft, owner_id)
     audit_log.log_event(actor, "draft.sent", "followup", draft.id,
-                        detail=f"Sent (logged no-op) to {draft.to}", owner_id=owner_id)
+                        detail=f"Sent via {provider} to {draft.to} (id {message_id})",
+                        owner_id=owner_id)
     return draft
-
 
 def get_draft(draft_id: str, owner_id: str | None = None) -> FollowUpDraft | None:
     if _db_mode(owner_id):

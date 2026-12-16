@@ -22,7 +22,8 @@ charge type, every counterparty, full reimbursement tracking.
 - [x] Deadline reminders: in-app schedule per claim (30/14/7/3/1 days,
   due today, overdue), at-risk/overdue flags, acknowledge/snooze.
   Scheduled background checks (Celery) still to wire.
-- Implement automated follow-up drafts (draft only — approval gate stays).
+- [x] Automated follow-up drafts + approved-only email sending
+  (Resend/SMTP, fail-closed; approval gate stays, no auto-send).
 - Add human approval before external actions (UI + API + audit record).
 - Shipment ↔ expense matching accuracy: contract terms per carrier /
   shipper, free-time rules, rate tables.

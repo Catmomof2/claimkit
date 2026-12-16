@@ -119,8 +119,9 @@ def test_db_crud_packet_deadline_and_followup_gate(real_client):
     ok = real_client.post(f"/followups/{draft['id']}/approve", headers=h,
                           json={"approved_by": "admin@example.com"})
     assert ok.status_code == 200 and ok.json()["status"] == "approved"
+    # No email provider configured in this fixture: fail closed.
     sent = real_client.post(f"/followups/{draft['id']}/send", headers=h)
-    assert sent.status_code == 200 and sent.json()["status"] == "sent"
+    assert sent.status_code == 503
 
     audit = real_client.get("/audit-log", headers=h).json()
     actions = {a["action"] for a in audit}
