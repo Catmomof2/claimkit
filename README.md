@@ -37,8 +37,14 @@ recover.
   leg, and contract terms it belongs to.
 - **Automated evidence collection** — gather the documents that support
   each charge into one packet.
-- **Claim deadline tracking** — every claim carries a filing deadline;
-  overdue and at-risk claims are surfaced first.
+- **Claim deadline tracking + reminders** — every claim carries a filing
+  deadline; in-app reminders run 30/14/7/3/1 days before, due today, and
+  overdue, with acknowledge/snooze. Reminders never send email.
+- **Recovery analytics** — identified vs claimed vs recovered, recovery
+  rate, average days to reimbursement (only where submitted/paid dates
+  exist), charges by type, and recovery by carrier/counterparty, plus
+  overdue/at-risk amounts. `GET /analytics/recovery`,
+  `GET /deadlines/reminders`.
 - **Claim packet generation** — assemble a reviewable packet per claim.
 - **Email follow-up automation — with human approval** — follow-ups are
   drafted, never sent, until a human approves them. See
@@ -136,9 +142,10 @@ Demo mode needs nothing. To run with real data behind sign-in:
 1. **Create a Supabase project** (supabase.com). Note the project URL,
    anon key, and the Postgres connection string (Project Settings →
    Database). In Authentication, create your user (email + password).
-2. **Apply the schema**: paste `database/migrations/0002_real_data.sql`
-   into the Supabase SQL editor and run it (idempotent), or
-   `psql "$DATABASE_URL" -f database/migrations/0002_real_data.sql`.
+2. **Apply the schema**: paste `database/migrations/0002_real_data.sql`,
+   then `database/migrations/0003_reminders_analytics.sql`, into the
+   Supabase SQL editor and run them (both idempotent), or apply each
+   with `psql "$DATABASE_URL" -f <file>`.
 3. **Create a Cloudflare R2 bucket** and an API token for it. Evidence
    uploads are refused in real-data mode until R2 is configured, so
    files are never silently lost. Evidence is never public: downloads
