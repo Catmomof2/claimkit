@@ -64,9 +64,10 @@ CREATE TABLE IF NOT EXISTS followup_drafts (
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
     claim_id TEXT NOT NULL REFERENCES claims(id),
     recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected','sent')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','rejected','sent','failed')),
     approved_by TEXT, approved_at TIMESTAMPTZ,
     rejected_by TEXT, rejected_at TIMESTAMPTZ, rejection_reason TEXT, sent_at TIMESTAMPTZ,
+    send_provider TEXT, provider_message_id TEXT, send_error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS audit_log (
