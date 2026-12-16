@@ -21,6 +21,7 @@ from models.roles import (
     CAN_REJECT_FOLLOWUP, CAN_SEND_FOLLOWUP,
 )
 from services import audit_log
+from services import email as email_service
 from services.auth import require_roles
 
 router = APIRouter(prefix="/followups", tags=["followups"])
@@ -80,3 +81,9 @@ def send(draft_id: str, principal=Depends(require_roles(*CAN_SEND_FOLLOWUP))):
         return followups.send_followup(draft_id, actor=principal.actor, owner_id=principal.org_id)
     except followups.ApprovalRequiredError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+    except email_service.EmailNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except email_service.InvalidRecipient as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except email_service.EmailSendError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
