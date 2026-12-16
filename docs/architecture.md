@@ -118,8 +118,12 @@ Environment variables (never commit real values; use `.env`, gitignored):
   boto3 (`backend/services/storage.py`); uploads are refused in real
   mode if R2 is unconfigured, and downloads are auth-checked API
   responses, never public URLs.
-- **Email sending** is a logged no-op. Wiring SMTP / an email provider
-  is a deliberate, reviewed step — never a silent default.
+- **Email sending** (`backend/services/email.py`) transports only
+  human-approved follow-up drafts, via Resend (`RESEND_API_KEY` +
+  `CLAIMKIT_EMAIL_FROM`) or SMTP fallback, env-configured only. Real
+  mode unconfigured = 503 fail-closed; demo mode simulates and never
+  sends. Provider + message id recorded; sends are idempotent;
+  provider failure marks the draft `failed` (retryable).
 - **Auth** is enforced in real-data mode: Supabase JWT verification
   (JWKS, HS256 legacy fallback), role checks, per-org scoping, and
   fail-closed 503s when auth is unconfigured. The demo role header
