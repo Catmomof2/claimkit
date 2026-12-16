@@ -65,6 +65,8 @@ class Claim(BaseModel):
     charge_ids: list[str] = []
     total_claimed: float = Field(default=0, ge=0)
     total_recovered: float = Field(default=0, ge=0)
+    submitted_date: Optional[date] = None
+    paid_date: Optional[date] = None
 
 
 class Evidence(BaseModel):
