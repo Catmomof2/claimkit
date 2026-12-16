@@ -3,11 +3,12 @@
 // to the signed-in user's organization. No sample rows ever render here.
 import { useCallback, useEffect, useState } from "react";
 import AnalyticsPanel from "./AnalyticsPanel";
+import FollowupsPanel from "./FollowupsPanel";
 import DeadlineList from "./DeadlineList";
 import DetentionCalculator from "./DetentionCalculator";
 import ShipmentCard from "./ShipmentCard";
 import UploadForm from "./UploadForm";
-import { fetchJson, type Charge, type Claim, type RecoveryAnalytics,
+import { fetchJson, type Charge, type Claim, type Followup, type RecoveryAnalytics,
   type Reminder, type RemindersResponse, type Shipment } from "../services/api";
 import { supabase } from "../services/supabase";
 
@@ -19,21 +20,23 @@ export default function RealDashboard() {
   const [claims, setClaims] = useState<Claim[]>([]);
   const [analytics, setAnalytics] = useState<RecoveryAnalytics | null>(null);
   const [reminders, setReminders] = useState<RemindersResponse | null>(null);
+  const [followups, setFollowups] = useState<Followup[]>([]);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ reference: "", origin: "", destination: "",
     carrier: "", pickup_date: "", delivery_date: "" });
 
   const load = useCallback(async () => {
     try {
-      const [s, c, cl, an, rem] = await Promise.all([
+      const [s, c, cl, an, rem, fu] = await Promise.all([
         fetchJson<Shipment[]>("/shipments"),
         fetchJson<Charge[]>("/charges"),
         fetchJson<Claim[]>("/claims"),
         fetchJson<RecoveryAnalytics>("/analytics/recovery"),
         fetchJson<RemindersResponse>("/deadlines/reminders"),
+        fetchJson<Followup[]>("/followups"),
       ]);
       setShipments(s); setCharges(c); setClaims(cl);
-      setAnalytics(an); setReminders(rem); setError("");
+      setAnalytics(an); setReminders(rem); setFollowups(fu); setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load your workspace.");
     }
@@ -126,6 +129,7 @@ export default function RealDashboard() {
           <AnalyticsPanel analytics={analytics} reminders={reminders}
             onAcknowledge={(r) => reminderAction(r, "acknowledge")}
             onSnooze={(r) => reminderAction(r, "snooze")} />
+        <FollowupsPanel followups={followups} actor={email ?? ""} onChange={load} />
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <DetentionCalculator />
             <DeadlineList claims={claims} />
