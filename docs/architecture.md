@@ -156,3 +156,13 @@ Environment variables (never commit real values; use `.env`, gitignored):
 - Deadline monitoring: `automation/deadline_monitor.py` —
   overdue / due-soon (<= 7 days) / ok, audit-logged, run daily via
   Celery beat in production.
+- Deadline reminders + recovery analytics: `services/analytics.py`
+  behind `GET /deadlines/reminders` and `GET /analytics/recovery`.
+  Reminder milestones 30/14/7/3/1/0 days + overdue, configurable
+  at-risk window (default 14 days), acknowledge/snooze persisted per
+  org in `reminder_states` (migration 0003; in-memory in demo).
+  In-app/API only — no email sending; the follow-up approval gate is
+  unchanged. Analytics are computed org-scoped from
+  shipments/charges/claims; average days to reimbursement uses only
+  claims carrying both `submitted_date` and `paid_date` (null
+  otherwise, never estimated).
