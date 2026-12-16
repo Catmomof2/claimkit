@@ -1,5 +1,5 @@
 -- ClaimKit — PostgreSQL schema, real-data mode (canonical).
--- Same content as migrations/0002_real_data.sql; keep the two in step.
+-- Same content as migrations 0002 + 0003; keep the two in step.
 -- Every tenant table carries owner_id (organization id); the API
 -- filters every query on it. Demo mode uses none of this.
 CREATE TABLE IF NOT EXISTS users (
@@ -102,3 +102,19 @@ CREATE INDEX IF NOT EXISTS idx_audit_owner ON audit_log(owner_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
 CREATE INDEX IF NOT EXISTS idx_audit_log_entity ON audit_log(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC);
+
+-- 0003: deadline reminders + recovery analytics (see migrations/0003).
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS submitted_date DATE;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS paid_date DATE;
+CREATE TABLE IF NOT EXISTS reminder_states (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    claim_id TEXT NOT NULL REFERENCES claims(id),
+    milestone TEXT NOT NULL,
+    acknowledged_at TIMESTAMPTZ,
+    snoozed_until DATE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (owner_id, claim_id, milestone)
+);
+CREATE INDEX IF NOT EXISTS idx_reminder_states_owner ON reminder_states(owner_id);
+CREATE INDEX IF NOT EXISTS idx_reminder_states_claim ON reminder_states(claim_id);
