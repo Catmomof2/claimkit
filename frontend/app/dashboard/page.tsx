@@ -1,8 +1,10 @@
+import AnalyticsPanel from "../../components/AnalyticsPanel";
 import DeadlineList from "../../components/DeadlineList";
 import DetentionCalculator from "../../components/DetentionCalculator";
 import ShipmentCard from "../../components/ShipmentCard";
 import UploadForm from "../../components/UploadForm";
 import { SAMPLE_CHARGES, SAMPLE_CLAIMS, SAMPLE_SHIPMENTS } from "../../services/sample";
+import { sampleAnalytics, sampleReminders } from "../../services/analytics";
 import { REAL_DATA_MODE } from "../../services/supabase";
 import RealDashboard from "../../components/RealDashboard";
 
@@ -21,6 +23,9 @@ export default function DashboardPage() {
         <div className="rounded-lg border bg-white p-4"><p className="text-sm text-slate-600">Recoverable total</p><p className="text-2xl font-bold">${recoverableTotal.toFixed(2)}</p></div>
         <div className="rounded-lg border bg-white p-4"><p className="text-sm text-slate-600">Claimed total</p><p className="text-2xl font-bold">${claimedTotal.toFixed(2)}</p></div>
       </div>
+      <AnalyticsPanel sample
+        analytics={sampleAnalytics(SAMPLE_SHIPMENTS, SAMPLE_CHARGES, SAMPLE_CLAIMS)}
+        reminders={sampleReminders(SAMPLE_CLAIMS)} />
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <DetentionCalculator />
         <DeadlineList claims={SAMPLE_CLAIMS} />
