@@ -143,8 +143,9 @@ Demo mode needs nothing. To run with real data behind sign-in:
    anon key, and the Postgres connection string (Project Settings →
    Database). In Authentication, create your user (email + password).
 2. **Apply the schema**: paste `database/migrations/0002_real_data.sql`,
-   then `database/migrations/0003_reminders_analytics.sql`, into the
-   Supabase SQL editor and run them (both idempotent), or apply each
+   then `database/migrations/0003_reminders_analytics.sql`, then
+   `database/migrations/0004_email_sending.sql`, into the
+   Supabase SQL editor and run them (all idempotent), or apply each
    with `psql "$DATABASE_URL" -f <file>`.
 3. **Create a Cloudflare R2 bucket** and an API token for it. Evidence
    uploads are refused in real-data mode until R2 is configured, so
@@ -168,8 +169,15 @@ Demo mode needs nothing. To run with real data behind sign-in:
 Keep a separate deployment (or no env vars) for the public sample
 demo — never point the public demo at a real database.
 
-Still stubs, honestly: email sending is a logged no-op behind the
-human-approval gate (no SMTP/provider wired); Stripe billing is not
+**Email sending** (approved follow-ups only, real-data mode): set
+`RESEND_API_KEY` + `CLAIMKIT_EMAIL_FROM` (verify your sending domain in
+Resend first), or the SMTP fallback `SMTP_HOST`/`SMTP_PORT`/
+`SMTP_USERNAME`/`SMTP_PASSWORD`/`SMTP_USE_TLS` + `CLAIMKIT_EMAIL_FROM`.
+Resend wins when both are set. With neither configured, sending fails
+closed (503) and the draft stays approved-not-sent. Demo mode never
+sends real email — it records a labelled simulation.
+
+Still stubs, honestly: Stripe billing is not
 wired; background jobs (Redis/Celery) are not wired — extraction and
 deadline checks run in-request / on demand.
 
