@@ -131,6 +131,9 @@ followup_drafts = Table(
     Column("rejected_at", DateTime(timezone=True)),
     Column("rejection_reason", Text),
     Column("sent_at", DateTime(timezone=True)),
+    Column("send_provider", String),
+    Column("provider_message_id", String),
+    Column("send_error", Text),
     Column("created_at", DateTime(timezone=True), nullable=False,
            default=lambda: datetime.now(timezone.utc)),
 )
