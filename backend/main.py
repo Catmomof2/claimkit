@@ -19,6 +19,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from api import analytics as analytics_router
 from api import audit as audit_router
 from api import claims as claims_router
 from api import deadlines as deadlines_router
@@ -59,6 +60,7 @@ app.include_router(documents_router.router)
 app.include_router(uploads_router.router)
 app.include_router(evidence_router.router)
 app.include_router(library_router.router)
+app.include_router(analytics_router.router)
 
 
 @app.get("/health")

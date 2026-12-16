@@ -2,11 +2,13 @@
 // Real-data dashboard: Supabase sign-in gate, then live API data scoped
 // to the signed-in user's organization. No sample rows ever render here.
 import { useCallback, useEffect, useState } from "react";
+import AnalyticsPanel from "./AnalyticsPanel";
 import DeadlineList from "./DeadlineList";
 import DetentionCalculator from "./DetentionCalculator";
 import ShipmentCard from "./ShipmentCard";
 import UploadForm from "./UploadForm";
-import { fetchJson, type Charge, type Claim, type Shipment } from "../services/api";
+import { fetchJson, type Charge, type Claim, type RecoveryAnalytics,
+  type Reminder, type RemindersResponse, type Shipment } from "../services/api";
 import { supabase } from "../services/supabase";
 
 export default function RealDashboard() {
@@ -15,18 +17,23 @@ export default function RealDashboard() {
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [charges, setCharges] = useState<Charge[]>([]);
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [analytics, setAnalytics] = useState<RecoveryAnalytics | null>(null);
+  const [reminders, setReminders] = useState<RemindersResponse | null>(null);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ reference: "", origin: "", destination: "",
     carrier: "", pickup_date: "", delivery_date: "" });
 
   const load = useCallback(async () => {
     try {
-      const [s, c, cl] = await Promise.all([
+      const [s, c, cl, an, rem] = await Promise.all([
         fetchJson<Shipment[]>("/shipments"),
         fetchJson<Charge[]>("/charges"),
         fetchJson<Claim[]>("/claims"),
+        fetchJson<RecoveryAnalytics>("/analytics/recovery"),
+        fetchJson<RemindersResponse>("/deadlines/reminders"),
       ]);
-      setShipments(s); setCharges(c); setClaims(cl); setError("");
+      setShipments(s); setCharges(c); setClaims(cl);
+      setAnalytics(an); setReminders(rem); setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load your workspace.");
     }
@@ -60,6 +67,19 @@ export default function RealDashboard() {
   const recoverableTotal = charges.reduce((s, c) => s + c.amount, 0);
   const claimedTotal = claims.reduce((s, c) => s + c.total_claimed, 0);
 
+  async function reminderAction(r: Reminder, action: "acknowledge" | "snooze") {
+    try {
+      await fetchJson(`/deadlines/reminders/${r.claim_id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ milestone: r.active_milestone,
+                               ...(action === "snooze" ? { snooze_days: 3 } : {}) }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update reminder.");
+    }
+  }
+
   async function createShipment(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -91,6 +111,8 @@ export default function RealDashboard() {
         <div className="rounded-lg border bg-white p-4"><p className="text-sm text-slate-600">Claimed total</p><p className="text-2xl font-bold">${claimedTotal.toFixed(2)}</p></div>
       </div>
       {shipments.length === 0 ? (
+        <>
+        <AnalyticsPanel analytics={analytics} reminders={reminders} />
         <section className="mt-4 rounded-lg border bg-white p-4">
           <h2 className="font-semibold">Your workspace is empty</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -98,8 +120,12 @@ export default function RealDashboard() {
             to start recovering charges.
           </p>
         </section>
+        </>
       ) : (
         <>
+          <AnalyticsPanel analytics={analytics} reminders={reminders}
+            onAcknowledge={(r) => reminderAction(r, "acknowledge")}
+            onSnooze={(r) => reminderAction(r, "snooze")} />
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <DetentionCalculator />
             <DeadlineList claims={claims} />

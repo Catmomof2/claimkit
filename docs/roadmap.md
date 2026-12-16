@@ -19,8 +19,9 @@ charge type, every counterparty, full reimbursement tracking.
 
 ### Days 31–60: Evidence, matching, and deadlines
 
-- Build deadline monitoring: scheduled checks, at-risk / overdue flags,
-  reminder schedule per claim.
+- [x] Deadline reminders: in-app schedule per claim (30/14/7/3/1 days,
+  due today, overdue), at-risk/overdue flags, acknowledge/snooze.
+  Scheduled background checks (Celery) still to wire.
 - Implement automated follow-up drafts (draft only — approval gate stays).
 - Add human approval before external actions (UI + API + audit record).
 - Shipment ↔ expense matching accuracy: contract terms per carrier /
@@ -61,7 +62,8 @@ charge type, every counterparty, full reimbursement tracking.
 
 ## After launch
 
-- Analytics: recovery rate, average days to reimbursement, charges
-  missed vs. recovered, per-carrier / per-lane breakdowns.
+- [x] Analytics: recovery rate, average days to reimbursement,
+  charges by type, per-carrier / per-counterparty breakdowns,
+  overdue/at-risk amounts. Per-lane breakdown still to add.
 - More charge types and counterparty integrations.
 - Bulk / EDI ingestion for high-volume brokers.

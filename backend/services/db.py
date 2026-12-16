@@ -75,6 +75,8 @@ claims = Table(
     Column("filing_deadline", Date, nullable=False),
     Column("total_claimed", Numeric(12, 2), nullable=False, default=0),
     Column("total_recovered", Numeric(12, 2), nullable=False, default=0),
+    Column("submitted_date", Date),
+    Column("paid_date", Date),
     Column("created_at", DateTime(timezone=True), nullable=False,
            default=lambda: datetime.now(timezone.utc)),
 )
@@ -196,3 +198,15 @@ def reset_engine_for_tests() -> None:
             _engine.dispose()
         _engine = None
         _engine_url = None
+
+reminder_states = Table(
+    "reminder_states", metadata,
+    Column("id", String, primary_key=True),
+    Column("owner_id", String, nullable=False, index=True),
+    Column("claim_id", String, nullable=False, index=True),
+    Column("milestone", String, nullable=False),
+    Column("acknowledged_at", DateTime(timezone=True)),
+    Column("snoozed_until", Date),
+    Column("created_at", DateTime(timezone=True), nullable=False,
+           default=lambda: datetime.now(timezone.utc)),
+)
