@@ -111,7 +111,9 @@ def _claim(conn, row) -> Claim:
                  counterparty=row["counterparty"], status=ClaimStatus(row["status"]),
                  filing_deadline=row["filing_deadline"], charge_ids=charge_ids,
                  total_claimed=float(row["total_claimed"]),
-                 total_recovered=float(row["total_recovered"]))
+                 total_recovered=float(row["total_recovered"]),
+                 submitted_date=row.get("submitted_date"),
+                 paid_date=row.get("paid_date"))
 
 
 def list_shipments(owner_id: str | None = None) -> list[Shipment]:
